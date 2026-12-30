@@ -4,13 +4,15 @@
 
 ## 下载与安装
 
-在 [GitHub Releases](https://github.com/fakeeeex/Dayleaf/releases) 下载 Apple 芯片版 `Dayleaf-2.5.3-macOS-arm64.zip` 及同页的 `SHA256SUMS.txt`。在下载目录运行以下命令，将输出与清单中的同名文件比对。
+**已经安装叶笺？** 请先阅读文末的提醒交接说明，避免直接覆盖旧版。
+
+在 [GitHub Releases](https://github.com/fakeeeex/Dayleaf/releases/tag/v2.5.5) 下载 Apple 芯片版 `Dayleaf-2.5.5-macOS-arm64.zip` 及同页的 `SHA256SUMS.txt`。在下载目录运行以下命令，将输出与清单中的同名文件比对。
 
 ```sh
-shasum -a 256 Dayleaf-2.5.3-macOS-arm64.zip
+shasum -a 256 Dayleaf-2.5.5-macOS-arm64.zip
 ```
 
-解压后将「叶笺.app」拖到「应用程序」。安装包采用本机临时签名（ad hoc），未使用 Developer ID 签名，也未经过 Apple 公证。macOS 可能阻止打开。请先核实来源，遇到拦截时可审阅源码并在本机构建，无需关闭系统安全功能。
+首次安装时，解压后将「叶笺.app」拖到「应用程序」。安装包采用本机临时签名（ad hoc），未使用 Developer ID 签名，也未经过 Apple 公证。macOS 可能阻止打开。请先核实来源，遇到拦截时可审阅源码并在本机构建，无需关闭系统安全功能。
 
 **从个人版切换前**，请保存草稿、退出旧版并备份待办。两版使用同一份本机待办文件，请勿同时运行。公开版标识为 `io.github.fakeeeex.dayleaf`，偏好、通知权限和钥匙串条目独立。请重新设置偏好、授权通知，并在需要时重新填写 API 密钥。旧版已排入系统的提醒可能仍会出现。
 
@@ -28,7 +30,7 @@ shasum -a 256 Dayleaf-2.5.3-macOS-arm64.zip
 
 ## 从源码构建
 
-需要 macOS 14 或更高版本、Xcode 或 Command Line Tools（含 Swift 编译器）和图形登录会话。无需第三方依赖。实测环境为 macOS 15.3.2、Apple Silicon（arm64）、Apple Swift 6.1.2。构建脚本按本机架构编译，未验证 Intel。
+需要 macOS 14 或更高版本、Xcode 或 Command Line Tools（含 Swift 编译器）和图形登录会话。无需第三方依赖。实测环境为 macOS 27.3.1、Apple Silicon（arm64）、Apple Swift 6.4.4。构建脚本按本机架构编译，未验证 Intel。
 
 ```sh
 git clone https://github.com/fakeeeex/Dayleaf.git
@@ -42,3 +44,11 @@ open build/叶笺.app
 也可解压源码包，在项目目录执行最后四行。第一组测试用临时目录和模拟响应检查拆分、去重、提醒计划与存储，不提交通知。第二组测试用独立的离屏窗口和替身服务检查中文输入、便签及快捷键，截图写入 `build/offline-ui/`。最后两行构建并启动正式应用，启动后会读取本机待办。
 
 项目源码采用 [MIT 许可](LICENSE)。系统框架和符号仍受其各自条款约束。
+
+## 提醒交接（2.5.5 起）
+
+同一个应用标识的不同临时签名构建可能查不到彼此的通知。请先保存草稿并退出旧版，保留原应用在「应用程序」中，在新版源码目录执行 `zsh ./build.command` 和 `zsh ./upgrade.command`。脚本让已安装的旧版撤销并复查自己的通知，核验成功后才替换并打开新版，按本机清单重新登记未来提醒。升级期间不要同时启动其他副本。若升级中断，请重新打开旧版恢复提醒。旧于 2.5.5 的版本没有交接入口，需在原构建下先确认没有待发提醒。
+
+每个版本在登记前记录本机可执行文件摘要和最晚提醒时间，不记录事项内容。直接覆盖后若旧构建仍可能有未来提醒，新版会暂停重复登记并提示交接。请恢复对应旧构建后执行上述升级流程。不同应用标识的版本不共享通知队列，不要同时使用。
+
+从 2.5.3 升级时，请保留旧版备份。如果还有未来提醒，先在旧版记下提醒设置并取消这些提醒，等旧版完成同步后再退出。手动安装新版并恢复提醒。新版无法保证清除更早的其他构建已登记的通知。

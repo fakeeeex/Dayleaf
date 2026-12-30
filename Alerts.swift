@@ -19,6 +19,16 @@ func requestFor(_ item: Item, fire: Date, key:String?=nil) -> UNNotificationRequ
 }
 
 class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    @MainActor func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
+        if Store.syncing {
+            Task {
+                while Store.syncing {try? await Task.sleep(for:.milliseconds(50))}
+                sender.reply(toApplicationShouldTerminate:true)
+            }
+            return .terminateLater
+        }
+        return .terminateNow
+    }
     #if !CHECK
     @MainActor func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
         !Desk.shared.reopen()
@@ -60,6 +70,7 @@ class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegat
     let disk = Disk(url:URL.applicationSupportDirectory.appending(path:"Dayleaf/tasks.json"))
     #endif
     var locked = false
+    static var syncing=false
     var running = false
     var dirty = false
     var ask = false
@@ -99,26 +110,52 @@ class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegat
         ask = ask || prompt
         guard !running else { return }
         running=true
+        Self.syncing=true
         Task {
+            defer {running=false;Self.syncing=false}
+            let owner=NotificationOwner.current
+            guard let lock=try? owner.acquire() else {status="提醒正在由其他版本处理，请稍后重试";return}
+            defer {try? lock.close()}
             let center = UNUserNotificationCenter.current()
             while dirty {
                 dirty=false
                 let prompt=ask
                 ask=false
-                let ids=Array(removed)
-                removed.removeAll()
-                if !ids.isEmpty {
-                    center.removePendingNotificationRequests(withIdentifiers:ids)
-                    center.removeDeliveredNotifications(withIdentifiers:ids)
-                }
+                guard (try? disk.read())==items else {status="清单已变化，请重新打开应用";return}
+                let ids=removed
                 let plan=Item.plan(items,now:Date())
-                let pending=await center.pendingNotificationRequests()
-                let stale=pending.map(\.identifier).filter { plan[$0]==nil }
-                if !stale.isEmpty { center.removePendingNotificationRequests(withIdentifiers:stale) }
                 status=""
                 denied=false
-
                 do {
+                    if items.isEmpty {
+                        guard await NotificationOwner.purge(center) else {status="未能确认旧提醒已清除，请重试";continue}
+                        removed.subtract(ids)
+                        try owner.release()
+                        continue
+                    }
+                    let valid=Set(items.flatMap{$0.alerts.map(\.key)})
+                    let delivered=await center.deliveredNotifications()
+                    let staleDelivered=Set(delivered.map{$0.request.identifier}).subtracting(valid).union(ids)
+                    if !staleDelivered.isEmpty {center.removeDeliveredNotifications(withIdentifiers:Array(staleDelivered))}
+                    let pending=await center.pendingNotificationRequests()
+                    if dirty {continue}
+                    let stale=Set(pending.map(\.identifier)).subtracting(plan.keys).union(ids.subtracting(plan.keys))
+                    if !stale.isEmpty {
+                        center.removePendingNotificationRequests(withIdentifiers:Array(stale))
+                        var cleared=false
+                        for _ in 0..<8 {
+                            let remaining=await center.pendingNotificationRequests()
+                            if stale.isDisjoint(with:remaining.map(\.identifier)) {cleared=true;break}
+                            try await Task.sleep(for:.milliseconds(100))
+                        }
+                        guard cleared else {status="未能确认旧提醒已清除，请重试";continue}
+                    }
+                    if dirty {continue}
+                    removed.subtract(ids)
+                    if plan.isEmpty {
+                        try owner.releaseIfEmpty(await center.pendingNotificationRequests().map(\.identifier))
+                        continue
+                    }
                     var auth=await center.notificationSettings().authorizationStatus
                     permissionHint = auth == .denied ? "通知已关闭，保存后需在系统设置中开启" : auth == .notDetermined ? "首次保存未来提醒时，系统会请求通知权限" : ""
                     guard !plan.isEmpty else { continue }
@@ -133,6 +170,7 @@ class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegat
                         continue
                     }
                     guard !dirty else { continue }
+                    try owner.claim(through:plan.values.max()!)
                     let requests=items.flatMap { item in
                         item.alerts.compactMap { alert -> (Date,UNNotificationRequest)? in
                             guard let date=plan[alert.key] else {return nil}
@@ -143,16 +181,17 @@ class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegat
                         if dirty { break }
                         guard date>Date() else {continue}
                         if let old=pending.first(where:{$0.identifier==req.identifier}), !ids.contains(req.identifier),
-                           old.content.title==req.content.title, old.content.body==req.content.body,
+                           old.trigger?.repeats==false,old.content.title==req.content.title, old.content.body==req.content.body,
                            (old.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate()==date { continue }
                         do { try await center.add(req) }
                         catch {status="部分提醒未能排入系统 "+error.localizedDescription}
                     }
                     let active=Set(await center.pendingNotificationRequests().map(\.identifier))
                     if plan.contains(where: { $0.value>Date() && !active.contains($0.key) }) { status="部分提醒未能排入系统" }
+                } catch NotificationOwner.Failure.foreign {
+                    status="旧版本的提醒尚未交接，请用升级脚本完成交接"
                 } catch { status="无法安排提醒 "+error.localizedDescription }
             }
-            running=false
         }
         #endif
     }

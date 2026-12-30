@@ -1,4 +1,6 @@
 import SwiftUI
+import Combine
+import UserNotifications
 
 func leadName(_ v:Int?) -> String {
     guard let v else { return "不提醒" }
@@ -35,6 +37,24 @@ enum SectionID:String, CaseIterable {
 extension Date { var tomorrow:Date { Calendar.current.date(byAdding:.day,value:1,to:self)! } }
 
 @main struct Dayleaf: App {
+    init() {
+        if CommandLine.arguments.dropFirst().elementsEqual(["--drain-before-upgrade"]) {
+            Task { @MainActor in
+                do {
+                    let owner=NotificationOwner.current
+                    let lock=try owner.acquire()
+                    defer {try? lock.close()}
+                    let center=UNUserNotificationCenter.current()
+                    guard await NotificationOwner.purge(center) else {exit(2)}
+                    try owner.releaseIfEmpty(await center.pendingNotificationRequests().map(\.identifier))
+                    print("Dayleaf queue verified empty")
+                    exit(0)
+                } catch {exit(3)}
+            }
+            RunLoop.main.run()
+            exit(4)
+        }
+    }
     @NSApplicationDelegateAdaptor(Delegate.self) var delegate
     @StateObject var store=Store()
     @StateObject var models=Models()
