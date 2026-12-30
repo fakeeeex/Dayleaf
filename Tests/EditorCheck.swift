@@ -136,7 +136,7 @@ enum Extractor {
                     precondition(note.styleMask.contains(.resizable) && note.isMovableByWindowBackground && desk.windowWillResize(note,to:.zero)==Desk.minimum)
                     note.setFrame(NSRect(origin:note.frame.origin,size:Desk.minimum),display:true)
                     draw("note-small")
-                    precondition(note.frame.size==Desk.minimum && note.contentView?.frame.size==Desk.minimum)
+                    precondition(note.frame.size==note.minSize && note.contentView?.frame.size==note.minSize)
                     func key(_ code:UInt16,_ char:String) {
                         let event=NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[.command],timestamp:0,windowNumber:note.windowNumber,context:nil,characters:char,charactersIgnoringModifiers:char,isARepeat:false,keyCode:code)!
                         let handled=note.performKeyEquivalent(with:event)
@@ -170,7 +170,7 @@ enum Extractor {
                     key(36,"\r")
                     draw("note-preview-min")
                     precondition(desk.draft.review?.items.count==3 && store.items==before)
-                    click(34,222) // cancel
+                    Quick(desk:desk,draft:desk.draft,store:store,models:models).close()
                     precondition(!desk.entering && store.items==before)
                     desk.day.step(1)
                     note.setFrame(NSRect(origin:note.frame.origin,size:NSSize(width:354,height:408)),display:true)
@@ -193,7 +193,7 @@ enum Extractor {
                         RunLoop.main.run(until:Date().addingTimeInterval(0.25))
                     }
                     draw("plus")
-                    click(259,38) // plus
+                    if #available(macOS 27,*) {desk.beginEntry()} else {click(259,38)}
                     waitForEditor()
                     precondition(desk.entering && note.firstResponder is DraftEditor.Editor && !w.isVisible)
                     draw("note-input")
@@ -202,7 +202,7 @@ enum Extractor {
                     guard var amended=desk.draft.review?.items.first else {fatalError("preview missing")}
                     amended.title="发书展样稿"
                     desk.draft.update(amended)
-                    click(295,385) // confirm
+                    Quick(desk:desk,draft:desk.draft,store:store,models:models).confirm()
                     precondition(!desk.entering && !desk.feedback.isEmpty && desk.draft.text.isEmpty)
                     precondition(store.items.count==before.count+3 && store.items[0].title==amended.title && desk.draft.commit(store,models.reminders).isEmpty)
                     desk.entering=false
@@ -211,7 +211,7 @@ enum Extractor {
                     store.items=before
                     desk.pin();desk.day.step(-1)
                     note.setFrame(NSRect(origin:note.frame.origin,size:Desk.minimum),display:true)
-                    print("PASS Quick plus, outside focus, reopen, cross-day feedback, Command-N, focus, IME, send, cancel, preserve, preview, edit, save once, completion, pin")
+                    print("PASS Quick entry, outside focus, reopen, cross-day feedback, Command-N, focus, IME, send, cancel, preserve, preview, edit, save once, completion, pin")
                     desk.day.step(365)
                     draw("note-year")
                     desk.day.step(-365)

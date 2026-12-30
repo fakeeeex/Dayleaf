@@ -1,6 +1,8 @@
 #!/bin/zsh
 set -eu
 cd "$(dirname "$0")/.."
+sdk="$(xcode-select -p)/SDKs/MacOSX26.sdk"
+if [[ -d "$sdk" ]]; then export SDKROOT="$sdk"; fi
 d=build/offline-ui
 mkdir -p "$d"
 sed '/^@main struct Dayleaf/,/^}/d' Dayleaf.swift > "$d/Home.swift"

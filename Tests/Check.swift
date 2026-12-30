@@ -19,6 +19,27 @@ import UserNotifications
         print("PASS parser 7")
         let folder=FileManager.default.temporaryDirectory.appending(path:UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:folder) }
+        do {
+            let url=folder.appending(path:"mock-owner.json")
+            let a=NotificationOwner(url:url,build:"first")
+            let b=NotificationOwner(url:url,build:"second")
+            let lock=try a.acquire()
+            precondition((try? b.acquire())==nil)
+            try lock.close()
+            let secondLock=try b.acquire();try secondLock.close()
+            try a.claim(through:at(3,9),now:now)
+            try a.claim(through:at(2,9),now:now)
+            let initial=try a.owner()
+            precondition(initial?.lastFire==at(3,9))
+            do {try b.claim(through:at(5,9),now:now);fatalError()} catch NotificationOwner.Failure.foreign {}
+            do {try a.releaseIfEmpty(["mock.previous"]);fatalError()} catch NotificationOwner.Failure.unavailable {}
+            do {try b.release();fatalError()} catch NotificationOwner.Failure.foreign {}
+            try a.releaseIfEmpty([])
+            try b.claim(through:at(4,9),now:now)
+            try a.claim(through:at(7,9),now:at(6,9))
+            try a.release()
+            print("PASS exclusive queue, owner, no cross-build duplication, failed drain, verified handover and expiry")
+        }
         let disk=Disk(url:folder.appending(path:"tasks.json"))
         let list=[a,parse("买菜"),parse("后天取件")]
         try disk.write(list)
